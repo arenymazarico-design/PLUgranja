@@ -8,14 +8,14 @@ export const config = { path: "/api" };
 const ROLES = ["admin", "enginyer", "vetlog", "vet", "granger"];
 const MODS = ["destete", "escorxador", "gastos", "hidrolisi", "aigua", "granges"];
 const FUNCS = ["destete", "escorxador", "gastos", "hidrolisi", "aigua"];
-const FLAGS = ["validar", "retornar", "exportar", "tancaExport", "gestHidro", "validarGastos"];
+const FLAGS = ["validar", "retornar", "exportar", "tancaExport", "gestHidro", "validarGastos", "veu"];
 const CATS = ["electricitat", "lampisteria", "recanvis", "gasoil", "pellet", "pinso", "veterinari", "neteja", "manteniment", "transport", "altres"];
 const DEF_PERMS = {
-  admin:    { destete: 2, escorxador: 2, gastos: 2, hidrolisi: 2, aigua: 2, granges: 2, validar: true,  retornar: true,  exportar: true,  tancaExport: true,  gestHidro: true, validarGastos: true },
-  enginyer: { destete: 1, escorxador: 1, gastos: 2, hidrolisi: 2, aigua: 2, granges: 2, validar: false, retornar: false, exportar: true,  tancaExport: false, gestHidro: true, validarGastos: true },
-  vetlog:   { destete: 2, escorxador: 2, gastos: 1, hidrolisi: 1, aigua: 0, granges: 1, validar: true,  retornar: true,  exportar: true,  tancaExport: true,  gestHidro: false, validarGastos: false },
-  vet:      { destete: 2, escorxador: 2, gastos: 0, hidrolisi: 1, aigua: 0, granges: 1, validar: true,  retornar: false, exportar: true,  tancaExport: false, gestHidro: false, validarGastos: false },
-  granger:  { destete: 2, escorxador: 2, gastos: 2, hidrolisi: 2, aigua: 2, granges: 0, validar: false, retornar: false, exportar: false, tancaExport: false, gestHidro: false, validarGastos: false },
+  admin:    { destete: 2, escorxador: 2, gastos: 2, hidrolisi: 2, aigua: 2, granges: 2, validar: true,  retornar: true,  exportar: true,  tancaExport: true,  gestHidro: true, validarGastos: true, veu: true },
+  enginyer: { destete: 1, escorxador: 1, gastos: 2, hidrolisi: 2, aigua: 2, granges: 2, validar: false, retornar: false, exportar: true,  tancaExport: false, gestHidro: true, validarGastos: true, veu: false },
+  vetlog:   { destete: 2, escorxador: 2, gastos: 1, hidrolisi: 1, aigua: 0, granges: 1, validar: true,  retornar: true,  exportar: true,  tancaExport: true,  gestHidro: false, validarGastos: false, veu: false },
+  vet:      { destete: 2, escorxador: 2, gastos: 0, hidrolisi: 1, aigua: 0, granges: 1, validar: true,  retornar: false, exportar: true,  tancaExport: false, gestHidro: false, validarGastos: false, veu: false },
+  granger:  { destete: 2, escorxador: 2, gastos: 2, hidrolisi: 2, aigua: 2, granges: 0, validar: false, retornar: false, exportar: false, tancaExport: false, gestHidro: false, validarGastos: false, veu: true },
 };
 
 /* ---------- helpers ---------- */
@@ -41,6 +41,11 @@ function readTok(t) {
 }
 
 function madridNow() { const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date()); const g = (t) => +p.find((x) => x.type === t).value; return { y: g("year"), m: g("month"), d: g("day") }; }
+function recalcDest(ex) { // destetats = suma de lots; carregats = suma d'apunts (o, en registres antics, dels lots)
+  const sm = (a, k) => { const v = a.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((p, q) => p + q, 0) : null; };
+  ex.dest = sm(ex.lines || [], "dest");
+  if (!(ex.carrecs && ex.carrecs.length) && (ex.lines || []).some((l) => l.carr != null)) ex.carr = sm(ex.lines, "carr");
+}
 function weeksInYear(y) { const d = new Date(Date.UTC(y, 11, 28)); return isoWeek(d).w; }
 function isoWeek(d) { const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day); const y = x.getUTCFullYear(); return { y, w: Math.ceil(((x - new Date(Date.UTC(y, 0, 1))) / 864e5 + 1) / 7) }; }
 const nextWeek = (y, w) => (w >= weeksInYear(y) ? { y: y + 1, w: 1 } : { y, w: w + 1 });
@@ -81,6 +86,9 @@ async function ensureAdmin() {
 
 /* ---------- Anthropic ---------- */
 async function askClaude(b64, prompt, maxTokens = 600) {
+  return askClaudeContent([{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } }, { type: "text", text: prompt }], maxTokens);
+}
+async function askClaudeContent(content, maxTokens) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) fail("no_ai_key", 500);
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -89,7 +97,7 @@ async function askClaude(b64, prompt, maxTokens = 600) {
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
       max_tokens: maxTokens,
-      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } }, { type: "text", text: prompt }] }],
+      messages: [{ role: "user", content }],
     }),
   });
   if (!r.ok) fail("ai_error_" + r.status, 502);
@@ -181,7 +189,7 @@ export default async (req) => {
     const isAdmin = me.role === "admin";
     const stamp = () => ({ by: me.id, byName: me.name, at: Date.now() });
 
-    const IDEMP = ["destete.save", "destete.line.save", "destete.baixa.add", "escorxador.save", "hidrolisi.step", "aigua.save"];
+    const IDEMP = ["destete.save", "destete.line.save", "destete.baixa.add", "destete.carrega.add", "escorxador.save", "hidrolisi.step", "aigua.save"];
     const opId = IDEMP.includes(action) && /^[a-z0-9_-]{8,60}$/i.test(String(body.opId || "")) ? "op/" + me.id + "/" + body.opId : null;
     if (opId) { const prev = await st().get(opId, { type: "json" }).catch(() => null); if (prev) return json(prev); }
     const UP = !!body.upsert;
@@ -214,8 +222,9 @@ export default async (req) => {
         need("destete", 2);
         const r = body.rec || {};
         needFarm(r.farm, "destete");
-        const v = { farm: r.farm, year: +r.year, week: +r.week, dest: num(r.dest), carr: num(r.carr) };
-        if (!v.year || !(v.week >= 1 && v.week <= 53) || (v.dest === null && v.carr === null)) fail("fill");
+        const v = { farm: r.farm, year: +r.year, week: +r.week, dest: num(r.dest) };
+        const carrIn = num(r.carr);
+        if (!v.year || !(v.week >= 1 && v.week <= 53) || (v.dest === null && carrIn === null)) fail("fill");
         const res = await update("destete", (rows) => {
           let ex = r.id ? rows.find((x) => x.id === r.id) : null;
           if (r.id && !ex) fail("not_found", 404);
@@ -225,8 +234,10 @@ export default async (req) => {
           const dup = rows.find((x) => x.farm === v.farm && x.year === v.year && x.week === v.week && x.id !== (ex ? ex.id : r.id));
           if (dup) fail(dup.locked ? "locked_dup" : "dup");
           if (ex && ex.lines && ex.lines.length) fail("has_lines");
+          if (carrIn !== null && !(ex && ex.carrecs && ex.carrecs.length)) v.carr = carrIn; // només registres antics
+          if (v.dest === null && ex) delete v.dest;
           if (ex) { Object.assign(ex, v, { upd: stamp() }); return ex; }
-          const n = { id: uid(), ...v, baix: 0, baixes: [], locked: false, created: stamp() }; rows.push(n); return n;
+          const n = { id: uid(), carr: 0, carrecs: [], ...v, baix: 0, baixes: [], locked: false, created: stamp() }; rows.push(n); return n;
         });
         return json({ rec: res });
       }
@@ -241,7 +252,7 @@ export default async (req) => {
           const lot = cfg.lot ? str(L.lot, 30) : "", sala = cfg.sala ? str(L.sala, 60) : "";
           if (cfg.lot && !lot) fail("fill");
           if (cfg.sala && !(f.sales || []).some((x) => x.id === sala)) fail("fill");
-          const dest = num(L.dest), carr = num(L.carr); if (dest === null && carr === null) fail("fill");
+          const dest = num(L.dest), carr = num(L.carr); if (dest === null) fail("fill");
           if (!ex) { const y = +r.year, w = +r.week; if (!y || !(w >= 1 && w <= 53)) fail("fill");
             ex = { id: uid(), farm: farmId, year: y, week: w, dest: null, carr: null, baix: 0, baixes: [], lines: [], locked: false, created: stamp() }; rows.push(ex); }
           if (ex.locked) fail("locked");
@@ -250,9 +261,8 @@ export default async (req) => {
           if (ex.lines.some((x) => x.id !== L.id && x.lot === lot && x.sala === sala)) fail("dup_line");
           const ln = L.id ? ex.lines.find((x) => x.id === L.id) : null;
           if (L.id && !ln) fail("not_found", 404);
-          if (ln) Object.assign(ln, { lot, sala, dest, carr, upd: stamp() }); else ex.lines.push({ id: uid(), lot, sala, dest, carr, ...stamp() });
-          const sm = (k) => { const v = ex.lines.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
-          ex.dest = sm("dest"); ex.carr = sm("carr"); ex.upd = stamp();
+          if (ln) Object.assign(ln, { lot, sala, dest, upd: stamp() }, carr !== null ? { carr } : {}); else ex.lines.push({ id: uid(), lot, sala, dest, ...stamp() });
+          recalcDest(ex); ex.upd = stamp();
           return ex;
         });
         return json({ rec: res });
@@ -265,14 +275,15 @@ export default async (req) => {
           if (ex.locked) fail("locked");
           const i = (ex.lines || []).findIndex((x) => x.id === body.lid); if (i < 0) fail("not_found", 404);
           ex.lines.splice(i, 1);
-          const sm = (k) => { const v = ex.lines.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
-          ex.dest = sm("dest"); ex.carr = sm("carr"); ex.upd = stamp();
+          recalcDest(ex); ex.upd = stamp();
           return ex;
         });
         return json({ rec: res });
       }
-      case "destete.baixa.add": {
+      case "destete.baixa.add":
+      case "destete.carrega.add": {
         need("destete", 2);
+        const K = action === "destete.baixa.add" ? "baixes" : "carrecs", TOT = K === "baixes" ? "baix" : "carr";
         const r = body.rec || {};
         const n = num(r.n); if (!n || n < 1 || n > 10000 || !Number.isInteger(n)) fail("bad_number");
         const when = /^\d{4}-\d{2}-\d{2}$/.test(r.data || "") ? r.data : new Date().toISOString().slice(0, 10);
@@ -282,25 +293,27 @@ export default async (req) => {
           if (!ex) {
             needFarm(r.farm, "destete");
             const y = +r.year, w = +r.week; if (!y || !(w >= 1 && w <= 53)) fail("fill");
-            ex = { id: uid(), farm: r.farm, year: y, week: w, dest: null, carr: null, baix: 0, baixes: [], locked: false, created: stamp() }; rows.push(ex);
+            ex = { id: uid(), farm: r.farm, year: y, week: w, dest: null, carr: 0, carrecs: [], baix: 0, baixes: [], locked: false, created: stamp() }; rows.push(ex);
           }
           if (!farmOk("destete", ex.farm)) fail("forbidden_farm", 403);
           if (ex.locked) fail("locked");
-          if (!ex.baixes) ex.baixes = ex.baix ? [{ id: uid(), n: ex.baix, data: "", motiu: "", by: "", byName: "" }] : [];
-          ex.baixes.push({ id: uid(), n, data: when, motiu: str(r.motiu, 60), lot: str(r.lot, 30), sala: str(r.sala, 60), ...stamp() });
-          ex.baix = ex.baixes.reduce((a, b) => a + b.n, 0); ex.upd = stamp();
+          if (!ex[K] || !ex[K].length) ex[K] = ex[TOT] ? [{ id: uid(), n: ex[TOT], data: "", motiu: "", by: "", byName: "" }] : []; // total antic
+          ex[K].push({ id: uid(), n, data: when, motiu: K === "baixes" ? str(r.motiu, 60) : "", lot: str(r.lot, 30), sala: str(r.sala, 60), ...stamp() });
+          ex[TOT] = ex[K].reduce((a, b) => a + b.n, 0); ex.upd = stamp();
           return ex;
         });
         return json({ rec: res });
       }
-      case "destete.baixa.del": {
+      case "destete.baixa.del":
+      case "destete.carrega.del": {
         need("destete", 2);
+        const K = action === "destete.baixa.del" ? "baixes" : "carrecs", TOT = K === "baixes" ? "baix" : "carr";
         const res = await update("destete", (rows) => {
           const ex = rows.find((x) => x.id === body.id); if (!ex) fail("not_found", 404);
           if (!farmOk("destete", ex.farm)) fail("forbidden_farm", 403);
           if (ex.locked) fail("locked");
-          const i = (ex.baixes || []).findIndex((b) => b.id === body.bid); if (i < 0) fail("not_found", 404);
-          ex.baixes.splice(i, 1); ex.baix = ex.baixes.reduce((a, b) => a + b.n, 0); ex.upd = stamp();
+          const i = (ex[K] || []).findIndex((b) => b.id === body.bid); if (i < 0) fail("not_found", 404);
+          ex[K].splice(i, 1); ex[TOT] = ex[K].reduce((a, b) => a + b.n, 0); ex.upd = stamp();
           return ex;
         });
         return json({ rec: res });
@@ -479,6 +492,32 @@ export default async (req) => {
         await update("gastos", (rows) => { const s0 = stamp(); rows.forEach((x) => { if (!ids.has(x.id) || !farmOk("gastos", x.farm)) return; n++;
           if (action === "gastos.validate") x.validated = body.validated ? s0 : null; else { x.factura = fac; x.upd = s0; } }); });
         return json({ n });
+      }
+
+      /* ---- VEU: passa el que ha dit el granger a accions ---- */
+      case "voice.parse": {
+        needFlag("veu");
+        const text = str(body.text, 600);
+        if (!text) fail("fill");
+        const c = body.ctx || {};
+        const L = (a) => (Array.isArray(a) ? a.map((x) => str(x, 40)).filter(Boolean).slice(0, 40) : []);
+        const prompt = `Ets l'assistent de veu d'una app de granges de porcs (PLUgranja). Un granger ha dit (dictat per veu, pot tenir errors de transcripció; pot parlar en català o castellà):
+"""${text}"""
+Avui és ${str(c.today, 10)} (setmana ${+c.week || "?"}). Granja: ${str(c.farm, 80)}.
+Funcions disponibles en aquesta pantalla: ${L(c.funcs).join(", ") || "destete"}.
+Sales de la granja: ${L(c.sales).join(", ") || "(cap)"}. Lots d'aquesta setmana: ${L(c.lots).join(", ") || "(cap)"}. Contenidors d'hidròlisi: ${L(c.conts).join(", ") || "(cap)"}.
+Causes de baixa possibles: aixafat, diarrea, resp (respiratori), debil (dèbil/petit), altres.
+Converteix-ho en accions. Retorna NOMÉS JSON: {"actions":[...], "dubte": text curt en ${c.lang === "es" ? "castellà" : "català"} si no s'entén o falta alguna dada, si no null}
+Tipus d'acció:
+- {"type":"baixa","n":enter,"motiu":causa o null,"lot":lot o null,"sala":nom exacte de la sala o null,"data":"YYYY-MM-DD"}  (morts, baixes)
+- {"type":"carrega","n":enter,"lot":..,"sala":..,"data":"YYYY-MM-DD"}  (animals carregats, sortides, camió)
+- {"type":"destetats","n":enter,"lot":..,"sala":..}  (animals deslletats/destetats entrats)
+- {"type":"escorxador","fem":enter o null,"masc":enter o null}  (femelles/mascles per a escorxador)
+- {"type":"hidrolisi","cont":codi exacte del contenidor,"step":"ini"|"tanc"|"buid" o null,"pes":número kg o null}  (ini = començar a omplir, tanc = tancat, buid = buidat/retirat)
+Regles: els números en lletres converteix-los a xifres ("cent vint" = 120). "ahir" = dia anterior a avui. Si no es diu el dia, posa avui. Fes correspondre sales i contenidors amb els noms de les llistes (p. ex. "sala dos" = "Sala 2"). No t'inventis quantitats.`;
+        const o = await askClaudeContent([{ type: "text", text: prompt }], 700);
+        const acts = (Array.isArray(o.actions) ? o.actions : []).slice(0, 10).filter((a) => a && ["baixa", "carrega", "destetats", "escorxador", "hidrolisi"].includes(a.type));
+        return json({ actions: acts, dubte: o.dubte ? str(o.dubte, 300) : null });
       }
 
       /* ---- HIDRÒLISI ---- */
