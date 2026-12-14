@@ -503,6 +503,7 @@ export default async (req) => {
         const L = (a) => (Array.isArray(a) ? a.map((x) => str(x, 40)).filter(Boolean).slice(0, 40) : []);
         const prompt = `Ets l'assistent de veu d'una app de granges de porcs (PLUgranja). Un granger ha dit (dictat per veu, pot tenir errors de transcripció; pot parlar en català o castellà):
 """${text}"""
+${Array.isArray(body.alts) && body.alts.length ? `Altres transcripcions possibles del reconeixement de veu (fes-les servir si la principal no té sentit): ${body.alts.slice(0, 4).map((x) => '"' + str(x, 200) + '"').join(", ")}\n` : ""}Errors habituals del reconeixement: "vaixes/baixos/bajas" = baixes; "carregat/càrrega/cargados/carregats" = carregats; "deslletats/destetados/destetats" = destetats; "sales/sala/salas" amb número = la sala; números poden venir en lletres o separats ("cent vint" = 120, "dos-cents" = 200).
 Avui és ${str(c.today, 10)} (setmana ${+c.week || "?"}). Granja: ${str(c.farm, 80)}.
 Funcions disponibles en aquesta pantalla: ${L(c.funcs).join(", ") || "destete"}.
 Sales de la granja: ${L(c.sales).join(", ") || "(cap)"}. Lots d'aquesta setmana: ${L(c.lots).join(", ") || "(cap)"}. Contenidors d'hidròlisi: ${L(c.conts).join(", ") || "(cap)"}.
